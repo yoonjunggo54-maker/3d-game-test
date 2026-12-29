@@ -119,7 +119,7 @@
 
         // Load .glb Character
         const loader = new THREE.GLTFLoader();
-        loader.load('character.glb', (gltf) => {
+        loader.load('https://github.com/yoonjunggo54-maker/3d-game-test/releases/download/v1.0/character.glb', (gltf) => {
             model = gltf.scene;
             model.scale.set(1.5, 1.5, 1.5);
             model.position.set(0, 0, 0);
