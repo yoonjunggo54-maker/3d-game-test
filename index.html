@@ -2,46 +2,57 @@
 <html lang="my">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>3D Character World</title>
     <style>
-        body { margin: 0; overflow: hidden; font-family: sans-serif; user-select: none; }
+        * { box-sizing: border-box; }
+        body { margin: 0; overflow: hidden; font-family: sans-serif; user-select: none; background: #7ec0ee; }
         #canvas-container { width: 100vw; height: 100vh; }
-        
-        /* UI Control Overlay */
-        .ui-btn {
-            position: absolute; background: rgba(0,0,0,0.6); color: white;
-            border: none; border-radius: 20px; padding: 12px 20px;
-            font-size: 14px; font-weight: bold; cursor: pointer;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.3); touch-action: manipulation;
-        }
+
+        /* Top Bar */
         #top-bar {
-            position: absolute; top: 15px; left: 15px; right: 15px;
-            display: flex; justify-content: space-between; pointer-events: none;
+            position: fixed; top: 12px; left: 12px; right: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+            z-index: 10; pointer-events: none; gap: 8px;
         }
-        .top-btn { pointer-events: auto; }
-        
+        .ui-btn {
+            background: rgba(0,0,0,0.65); color: white; border: 1px solid rgba(255,255,255,0.25);
+            border-radius: 16px; padding: 8px 14px; font-size: 12px; font-weight: bold;
+            pointer-events: auto; backdrop-filter: blur(6px); cursor: pointer;
+        }
+        #status-box {
+            position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.75); color: #fff; padding: 6px 14px;
+            border-radius: 12px; font-size: 12px; z-index: 10; text-align: center;
+            max-width: 90vw; pointer-events: none;
+        }
+
         /* Mobile Joystick */
         #joystick-container {
-            position: absolute; bottom: 30px; left: 30px;
-            width: 120px; height: 120px; background: rgba(255,255,255,0.2);
+            position: fixed; bottom: 24px; left: 20px;
+            width: 105px; height: 105px; background: rgba(255,255,255,0.2);
             border-radius: 50%; display: flex; align-items: center; justify-content: center;
-            touch-action: none; border: 2px solid rgba(255,255,255,0.4);
+            touch-action: none; border: 2px solid rgba(255,255,255,0.45); z-index: 10;
         }
         #joystick-knob {
-            width: 50px; height: 50px; background: #ffffff;
+            width: 44px; height: 44px; background: rgba(255,255,255,0.9);
             border-radius: 50%; box-shadow: 0 4px 8px rgba(0,0,0,0.3);
         }
 
-        /* Action Buttons */
+        /* Action Buttons (ဖုန်းဘောင်ထဲ အံဝင်ခွင်ကျ) */
         #action-container {
-            position: absolute; bottom: 30px; right: 30px;
-            display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+            position: fixed; bottom: 24px; right: 16px;
+            display: flex; flex-direction: column; gap: 8px; z-index: 10;
         }
-        .act-btn { min-width: 80px; text-align: center; }
-        #sit-btn { grid-column: span 2; }
+        .act-row { display: flex; gap: 8px; justify-content: flex-end; }
+        .act-btn {
+            background: rgba(0,0,0,0.65); color: white; border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 14px; padding: 10px 14px; font-size: 12px; font-weight: bold;
+            min-width: 72px; text-align: center; touch-action: manipulation;
+        }
+        .act-btn:active { background: rgba(255,255,255,0.3); }
+        #file-input { display: none; }
     </style>
-    <!-- Three.js and GLTFLoader -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
@@ -50,79 +61,94 @@
     <div id="canvas-container"></div>
 
     <div id="top-bar">
-        <button class="ui-btn top-btn">3D Cliff Prototype</button>
-        <button class="ui-btn top-btn">Drag to Rotate Cam</button>
+        <label for="file-input" class="ui-btn">📂 Load .glb</label>
+        <input type="file" id="file-input" accept=".glb,.gltf">
+        <button id="reset-cam-btn" class="ui-btn">Reset Cam</button>
     </div>
+
+    <div id="status-box">Loading 3D Model...</div>
 
     <div id="joystick-container">
         <div id="joystick-knob"></div>
     </div>
 
     <div id="action-container">
-        <button id="jump-btn" class="ui-btn act-btn">JUMP</button>
-        <button id="pose-btn" class="ui-btn act-btn">POSE</button>
-        <button id="sit-btn" class="ui-btn act-btn">SIT DOWN</button>
+        <div class="act-row">
+            <button id="jump-btn" class="act-btn">JUMP</button>
+            <button id="pose-btn" class="act-btn">POSE</button>
+        </div>
+        <div class="act-row">
+            <button id="sit-btn" class="act-btn" style="width: 100%;">SIT DOWN</button>
+        </div>
     </div>
 
     <script>
-        // Setup Three.js Scene
+        const statusBox = document.getElementById('status-box');
+        function setStatus(msg, hideAfter = 0) {
+            statusBox.style.display = 'block';
+            statusBox.innerText = msg;
+            if (hideAfter > 0) setTimeout(() => { statusBox.style.display = 'none'; }, hideAfter);
+        }
+
+        // Scene Setup
         const container = document.getElementById('canvas-container');
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x7ec0ee); // Sky Blue
+        scene.background = new THREE.Color(0x7ec0ee);
         scene.fog = new THREE.FogExp2(0x7ec0ee, 0.015);
 
-        // Camera
         const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 3, 6);
+        camera.position.set(0, 2.5, 5.5);
 
-        // Renderer
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         container.appendChild(renderer.domElement);
 
         // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
         scene.add(ambientLight);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
-        dirLight.position.set(10, 20, 15);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(8, 16, 12);
         dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 1024;
-        dirLight.shadow.mapSize.height = 1024;
         scene.add(dirLight);
 
-        // Terrain (Cliff / Mountains)
-        const groundGeo = new THREE.PlaneGeometry(100, 100, 32, 32);
-        const groundMat = new THREE.MeshStandardMaterial({ color: 0x93887d, roughness: 0.9 });
-        const ground = new THREE.Mesh(groundGeo, groundMat);
+        // Ground
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(100, 100),
+            new THREE.MeshStandardMaterial({ color: 0xb8afa3, roughness: 0.9 })
+        );
         ground.rotation.x = -Math.PI / 2;
         ground.receiveShadow = true;
         scene.add(ground);
 
-        // Background Rocks / Mountains
-        const mountainGeo = new THREE.ConeGeometry(15, 35, 4);
-        const mountainMat = new THREE.MeshStandardMaterial({ color: 0x4a6350, roughness: 0.9, flatShading: true });
-        const mt1 = new THREE.Mesh(mountainGeo, mountainMat);
-        mt1.position.set(10, 10, -25);
-        scene.add(mt1);
-        const mt2 = new THREE.Mesh(mountainGeo, mountainMat);
-        mt2.position.set(-25, 8, -15);
-        scene.add(mt2);
-
         // Character Variables
-        let model, mixer, animations = {}, currentAction;
+        let model = null, mixer = null;
         let moveDirection = new THREE.Vector3();
-        let speed = 0.08;
+        let speed = 0.07;
         let isJumping = false, jumpVelocity = 0;
+        let isSitting = false;
+        let camAngle = 0;
 
-        // Load .glb Character
         const loader = new THREE.GLTFLoader();
-        loader.load('https://github.com/yoonjunggo54-maker/3d-game-test/releases/download/v1.0/character.glb', (gltf) => {
+
+        function setupLoadedModel(gltf) {
+            if (model) scene.remove(model);
             model = gltf.scene;
-            model.scale.set(1.5, 1.5, 1.5);
-            model.position.set(0, 0, 0);
+
+            // Auto-scale & center model
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 2.2 / maxDim;
+            model.scale.setScalar(scale);
+
+            const scaledBox = new THREE.Box3().setFromObject(model);
+            model.position.y -= scaledBox.min.y;
+            model.position.x = 0;
+            model.position.z = 0;
+
             model.traverse((node) => {
                 if (node.isMesh) {
                     node.castShadow = true;
@@ -131,51 +157,73 @@
             });
             scene.add(model);
 
-            // Animation Mixer
-            if (gltf.animations.length > 0) {
+            if (gltf.animations && gltf.animations.length > 0) {
                 mixer = new THREE.AnimationMixer(model);
-                gltf.animations.forEach((clip) => {
-                    animations[clip.name.toLowerCase()] = mixer.clipAction(clip);
-                });
-                // Default Idle
-                const idle = Object.values(animations)[0];
-                if (idle) {
-                    currentAction = idle;
-                    currentAction.play();
-                }
+                mixer.clipAction(gltf.animations[0]).play();
             }
-        }, undefined, (error) => {
-            console.error('Error loading character:', error);
+            setStatus('3D Model Ready!', 2500);
+        }
+
+        // Load from URL (CORS error တက်ရင် ဖုန်းထဲက Load .glb ကို နှိပ်သုံးလို့ရပါတယ်)
+        const MODEL_URL = 'ဒီနေရာမှာ_မင်းရဲ့_GitHub_Releases_Link_ထည့်ပါ';
+        loader.load(
+            MODEL_URL,
+            setupLoadedModel,
+            (xhr) => {
+                if (xhr.total > 0) {
+                    const pct = Math.round((xhr.loaded / xhr.total) * 100);
+                    setStatus(`Loading: ${pct}%`);
+                }
+            },
+            (err) => {
+                console.error(err);
+                setStatus('CORS Error! အပေါ်ဘယ်ဘက်က "Load .glb" ကို နှိပ်ပြီး ဖုန်းထဲက character.glb ကို ရွေးတင်ပါ။');
+            }
+        );
+
+        // Local File Upload (CORS error လုံးဝမရှိဘဲ ချက်ချင်းပေါ်မယ်)
+        document.getElementById('file-input').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            setStatus('Opening local .glb...');
+            const url = URL.createObjectURL(file);
+            loader.load(url, setupLoadedModel, undefined, () => {
+                setStatus('ဖိုင်ဖွင့်မရပါ၊ .glb ဖိုင်အစစ် ဟုတ်မဟုတ် စစ်ပါ။');
+            });
         });
 
-        // Joystick Controls
+        // Joystick
         const joystick = document.getElementById('joystick-container');
         const knob = document.getElementById('joystick-knob');
-        let stickActive = false, stickStart = {x: 0, y: 0}, stickDiff = {x: 0, y: 0};
+        let stickActive = false, stickStart = {x: 0, y: 0};
 
         joystick.addEventListener('touchstart', (e) => {
+            e.preventDefault();
             stickActive = true;
-            stickStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        });
-        window.addEventListener('touchmove', (e) => {
+            const t = e.touches[0];
+            stickStart = { x: t.clientX, y: t.clientY };
+        }, { passive: false });
+
+        joystick.addEventListener('touchmove', (e) => {
             if (!stickActive) return;
-            const touch = e.touches[0];
-            let dx = touch.clientX - stickStart.x;
-            let dy = touch.clientY - stickStart.y;
-            const dist = Math.min(Math.sqrt(dx*dx + dy*dy), 40);
+            e.preventDefault();
+            const t = e.touches[0];
+            let dx = t.clientX - stickStart.x;
+            let dy = t.clientY - stickStart.y;
+            const maxR = 35;
+            const dist = Math.min(Math.hypot(dx, dy), maxR);
             const angle = Math.atan2(dy, dx);
-            
-            stickDiff.x = (Math.cos(angle) * dist) / 40;
-            stickDiff.y = (Math.sin(angle) * dist) / 40;
 
             knob.style.transform = `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px)`;
-            
-            // Calculate Movement
-            moveDirection.set(stickDiff.x, 0, stickDiff.y).normalize();
-        });
-        window.addEventListener('touchend', () => {
+            if (dist > 5) {
+                moveDirection.set(Math.cos(angle), 0, Math.sin(angle));
+            } else {
+                moveDirection.set(0, 0, 0);
+            }
+        }, { passive: false });
+
+        joystick.addEventListener('touchend', () => {
             stickActive = false;
-            stickDiff = {x: 0, y: 0};
             moveDirection.set(0, 0, 0);
             knob.style.transform = `translate(0px, 0px)`;
         });
@@ -184,71 +232,67 @@
         document.getElementById('jump-btn').addEventListener('click', () => {
             if (!isJumping && model) {
                 isJumping = true;
-                jumpVelocity = 0.25;
+                jumpVelocity = 0.22;
             }
         });
         document.getElementById('pose-btn').addEventListener('click', () => {
-            alert("Pose activated!");
+            if (model) model.rotation.y += Math.PI / 4;
         });
         document.getElementById('sit-btn').addEventListener('click', () => {
-            alert("Sit down activated!");
+            if (!model) return;
+            isSitting = !isSitting;
+            model.position.y = isSitting ? -0.45 : 0;
+        });
+        document.getElementById('reset-cam-btn').addEventListener('click', () => {
+            camAngle = 0;
         });
 
-        // Camera Orbit Controls (Drag to Rotate)
-        let isDragging = false, prevMousePos = { x: 0, y: 0 }, camAngle = 0;
+        // Camera Drag
+        let isDragging = false, prevX = 0;
         window.addEventListener('touchstart', (e) => {
-            if (e.target.closest('#joystick-container') || e.target.closest('#action-container')) return;
+            if (e.target.closest('#joystick-container') || e.target.closest('#action-container') || e.target.closest('#top-bar')) return;
             isDragging = true;
-            prevMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            prevX = e.touches[0].clientX;
         });
         window.addEventListener('touchmove', (e) => {
             if (!isDragging) return;
-            const dx = e.touches[0].clientX - prevMousePos.x;
-            camAngle -= dx * 0.007;
-            prevMousePos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            const dx = e.touches[0].clientX - prevX;
+            camAngle -= dx * 0.008;
+            prevX = e.touches[0].clientX;
         });
         window.addEventListener('touchend', () => { isDragging = false; });
 
-        // Animation Loop
+        // Loop
         const clock = new THREE.Clock();
         function animate() {
             requestAnimationFrame(animate);
             const delta = clock.getDelta();
-
             if (mixer) mixer.update(delta);
 
             if (model) {
-                // Movement
-                if (moveDirection.lengthSq() > 0) {
+                if (moveDirection.lengthSq() > 0 && !isSitting) {
                     model.position.addScaledVector(moveDirection, speed);
-                    const angle = Math.atan2(moveDirection.x, moveDirection.z);
-                    model.rotation.y = angle;
+                    model.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
                 }
-
-                // Jump Physics
                 if (isJumping) {
                     model.position.y += jumpVelocity;
-                    jumpVelocity -= 0.015; // Gravity
+                    jumpVelocity -= 0.015;
                     if (model.position.y <= 0) {
                         model.position.y = 0;
                         isJumping = false;
                     }
                 }
-
-                // Camera Follow
-                const targetCamX = model.position.x + Math.sin(camAngle) * 6;
-                const targetCamZ = model.position.z + Math.cos(camAngle) * 6;
-                camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, 0.1);
-                camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, 0.1);
-                camera.position.y = model.position.y + 3;
-                camera.lookAt(model.position.x, model.position.y + 1, model.position.z);
+                const targetX = model.position.x + Math.sin(camAngle) * 5.5;
+                const targetZ = model.position.z + Math.cos(camAngle) * 5.5;
+                camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetX, 0.1);
+                camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetZ, 0.1);
+                camera.position.y = model.position.y + 2.2;
+                camera.lookAt(model.position.x, model.position.y + 1.0, model.position.z);
             }
-
             renderer.render(scene, camera);
         }
         animate();
 
-        // Handle Resize
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
