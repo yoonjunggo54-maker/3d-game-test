@@ -295,24 +295,67 @@
 
   const loader = new THREE.GLTFLoader();
 
-  function setupModel(gltf) {
+    function setupModel(gltf) {
     if (model) scene.remove(model);
     model = gltf.scene;
 
-    const box = new THREE.Box3().setFromObject(model);
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const scale = 2.6 / maxDim;
-    model.scale.setScalar(scale);
-
-    const scaledBox = new THREE.Box3().setFromObject(model);
-    model.position.set(0, baseHoverY - scaledBox.min.y, 0);
+    // ၁။ ဖိုင်ထဲမှာ တွဲပါနေတဲ့ သဲကန္တာရ နောက်ခံ/အခုံးကြီးတွေကို အရင်ဖျောက်မယ်
+    const hiddenNames = ['bg', 'back', 'sky', 'env', 'ground', 'floor', 'plane', 'stage', 'dome', 'desert', 'scene', 'wall'];
+    const meshes = [];
     model.traverse((n) => {
-      if (n.isMesh) {
-        n.castShadow = true;
-        n.receiveShadow = true;
+      if (n.isMesh) meshes.push(n);
+    });
+
+    meshes.forEach((n) => {
+      const name = (n.name || '').toLowerCase();
+      const matName = (n.material && n.material.name ? n.material.name : '').toLowerCase();
+
+      // နာမည်ထဲမှာ background နဲ့ဆိုင်တာပါရင် ဖျောက်မယ်
+      const isBgByName = hiddenNames.some((k) => name.includes(k) || matName.includes(k));
+      if (isBgByName) {
+        n.visible = false;
+        return;
+      }
+
+      // 3D နောက်ခံအခုံးကြီးလို အရမ်းကျယ်နေတဲ့ mesh ကိုပါ စစ်ပြီး ဖျောက်မယ်
+      n.geometry.computeBoundingBox();
+      const b = n.geometry.boundingBox;
+      if (b) {
+        const s = new THREE.Vector3();
+        b.getSize(s);
+        const maxSide = Math.max(s.x, s.z);
+        if (maxSide > 10 && s.y < maxSide * 1.2) {
+          n.visible = false;
+          return;
+        }
+      }
+
+      n.castShadow = true;
+      n.receiveShadow = true;
+    });
+
+    // ၂။ မပျောက်တဲ့ Floryn ရဲ့ အရွယ်အစားကိုပဲ တွက်ပြီး Scale ချိန်မယ်
+    const box = new THREE.Box3();
+    model.traverse((n) => {
+      if (n.isMesh && n.visible) {
+        box.expandByObject(n);
       }
     });
+
+    if (!box.isEmpty()) {
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const scale = 2.6 / maxDim;
+      model.scale.setScalar(scale);
+
+      const scaledBox = new THREE.Box3();
+      model.traverse((n) => {
+        if (n.isMesh && n.visible) scaledBox.expandByObject(n);
+      });
+      const center = scaledBox.getCenter(new THREE.Vector3());
+      model.position.set(-center.x, baseHoverY - scaledBox.min.y, -center.z);
+    }
+
     scene.add(model);
 
     if (gltf.animations && gltf.animations.length > 0) {
@@ -320,6 +363,7 @@
       mixer.clipAction(gltf.animations[0]).play();
     }
     setStatus('Floryn Ready ✨', 2500);
+  } 
   }
 
   loader.load(
